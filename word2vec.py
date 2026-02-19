@@ -2,6 +2,8 @@ import numpy as np
 import pandas as pd
 import re
 
+np.random.seed(42)
+
 
 def tokenize(text):
     pattern = re.compile(r"[A-Za-z]+[\w^\']*|[\w^\']*[A-Za-z]+[\w^\']*")
@@ -19,6 +21,8 @@ and computer vision, where it is difficult or infeasible to develop \
 conventional algorithms to perform the needed tasks."""
 tokens = tokenize(text)
 
+print(tokens)
+
 
 def mapping(tokens):
     word_to_id = {}
@@ -30,6 +34,7 @@ def mapping(tokens):
 
 
 word_to_id, id_to_word = mapping(tokens)
+print(word_to_id)
 
 
 def one_hot_encode(i, n):
@@ -44,11 +49,10 @@ def generate_training_data(tokens, word_to_id, window):
     n = len(tokens)
 
     for i in range(n):
-        pred_idxs = [idx for idx in range(i, min(n, n + window))] + [
-            idx for idx in range(max(0, n - window), i)
-        ]
-        for j in pred_idxs:
-            if i == j:
+        start = max(0, i - window)
+        end = min(n, i + window + 1)
+        for j in range(start, end):
+            if i == j:  # Skip the word itself
                 continue
             X.append(one_hot_encode(word_to_id[tokens[i]], len(word_to_id)))
             Y.append(one_hot_encode(word_to_id[tokens[j]], len(word_to_id)))
@@ -57,9 +61,60 @@ def generate_training_data(tokens, word_to_id, window):
 
 X, Y = generate_training_data(tokens, word_to_id, 2)
 
+
 def init_network(n, n_embedding):
-    model={
+    model = {
         "w1": np.random.randn(n, n_embedding),
-        "w2": np.random.randn(n_embedding, n)
+        "w2": np.random.randn(n_embedding, n),
     }
-    model = init_network(len(word_to_id), 10)
+    return model
+
+
+model = init_network(len(word_to_id), 10)
+
+## FORWARD PROPAGATION
+
+
+def softmax(X):
+    vec = []
+    for x in X:
+        exp = np.exp(x)
+        vec.append(exp / exp.sum())
+    return vec
+
+
+def forward(model, X, return_cache=True):
+    matrices = {}
+    matrices["a1"] = X @ model["w1"]
+    matrices["a2"] = matrices["a1"] @ model["w2"]
+    matrices["z"] = softmax(matrices["a2"])
+    if not return_cache:
+        return matrices["z"]
+    return matrices
+
+
+def cross_entropy(z, y):
+    return -np.sum(np.log(z) * y)
+
+
+def backward(model, X, Y, alpha):
+    cache = forward(model, X)
+    da2 = cache["z"] - Y  # Calculate the error in prediction
+    dw2 = cache["a1"].T @ da2  # Shift the weights in the direction of true vector
+    da1 = da2 @ model["w2"].T
+    dw1 = X.T @ da1
+    model["w1"] -= alpha * dw1
+    model["w2"] -= alpha * dw2
+    return cross_entropy(cache["z"], Y)
+
+
+def get_embedding(model, word):
+    try:
+        idx = word_to_id[word]
+    except KeyError:
+        print("`word` not in corpus")
+    one_hot = one_hot_encode(idx, len(word_to_id))
+    return forward(model, one_hot)["a1"]
+
+
+print(get_embedding(model, "machine"))
